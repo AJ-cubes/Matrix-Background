@@ -340,7 +340,7 @@ function drawExplosions() {
 }
 
 function draw() {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.075)';
+    ctx.fillStyle = 'rgba(0, 0, 0, calc(1/30))';
     ctx.fillRect(0, 0, width, height);
 
     ctx.font = fontSize + "px monospace";
