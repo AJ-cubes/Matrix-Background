@@ -3,7 +3,7 @@ const ctx = canvas.getContext('2d');
 
 let width = window.innerWidth;
 let height = window.innerHeight;
-let dropsPerColumn, columns, drops, dropChars, resetGrow, growingIndex, resetShrink, shrinkingIndex, resetButtonCircle, sproutCount, bubbleRadius, fontSize;
+let dropsPerColumn, columns, drops, dropChars, dropDetours, resetGrow, growingIndex, resetShrink, shrinkingIndex, resetButtonCircle, sproutCount, bubbleRadius, fontSize;
 
 const sprouts = [];
 const explosions = [];
@@ -44,6 +44,21 @@ function resizeCanvas() {
     drops = Array.from({length: columns}, () => Array(dropsPerColumn).fill(1));
     dropChars = Array.from({length: columns}, () =>
         Array.from({length: dropsPerColumn}, () => (Math.random() < 0.5 ? '0' : '1'))
+    );
+    dropDetours = Array.from({ length: columns }, () =>
+        Array.from({ length: dropsPerColumn }, () => ({
+            active: false,
+            progress: 0,
+            total: 0,
+            side: null,
+            entryX: 0,
+            entryY: 0,
+            seg1: 0,
+            seg2: 0,
+            seg3: 0,
+            seg4: 0,
+            seg5: 0
+        }))
     );
 }
 
@@ -100,7 +115,7 @@ canvas.addEventListener('click', e => {
     triggerSproutExplosion(e.clientX, e.clientY);
 });
 
-canvas.addEventListener('mousedown', e => {
+canvas.addEventListener('mousedown', (e) => {
     const rect = canvas.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
@@ -117,7 +132,7 @@ canvas.addEventListener('mousedown', e => {
     }
 })
 
-canvas.addEventListener('mouseup', e => {
+canvas.addEventListener('mouseup', () => {
     if (resetGrow === true) {
         resetGrow = false;
         resetShrink = true;
@@ -181,7 +196,7 @@ function drawExplosionCounterAndResetButton() {
     ctx.font = "22px monospace";
     ctx.fillText(explosionCount, x + padding + labelWidth, y + padding);
 
-    const circleRadius = boxHeight / 2;
+    let circleRadius = boxHeight / 2;
     const circleX = x - circleRadius * 2.5;
     const circleY = y + boxHeight / 2;
 
@@ -195,11 +210,13 @@ function drawExplosionCounterAndResetButton() {
         growingIndex++;
         if (growingIndex > dropsPerColumn) growingIndex = dropsPerColumn;
         pulseRadius += growingIndex;
+        circleRadius = pulseRadius;
     }
     if (resetShrink === true) {
         shrinkingIndex--;
         if (shrinkingIndex < 0) shrinkingIndex = 0;
         pulseRadius += shrinkingIndex;
+        circleRadius = pulseRadius;
     }
 
     ctx.shadowColor = isHovering ? "#00FF46" : "#003F1F";
@@ -335,6 +352,7 @@ function draw() {
     drawExplosionCounterAndResetButton();
 
     const { frameX, frameY, boxWidth, boxHeight } = getExplosionCounterBox();
+    const cornerRadius = 16;
 
     for (let i = sprouts.length - 1; i >= 0; i--) {
         const s = sprouts[i];
@@ -352,29 +370,25 @@ function draw() {
         s.vx += s.curve;
         s.vy += 0.12;
         s.life++;
-
-        if (s.life > s.maxLife) {
-            sprouts.splice(i, 1);
-        }
+        if (s.life > s.maxLife) sprouts.splice(i, 1);
     }
+
     ctx.globalAlpha = 1;
 
     for (let i = 0; i < columns; i++) {
         for (let j = 0; j < dropsPerColumn; j++) {
-            let x = i * fontSize + fontSize / 2;
-            let y = drops[i][j] * fontSize + j * (fontSize * 2);
+            const x = i * fontSize + fontSize / 2;
+            const y = drops[i][j] * fontSize + j * (fontSize * 2);
 
-            let hit = false;
             for (let k = 0; k < sprouts.length; k++) {
                 const s = sprouts[k];
-                const dx = s.x - x;
-                const dy = s.y - y;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                if (dist < fontSize * 0.7) {
+                const dxs = s.x - x;
+                const dys = s.y - y;
+                const dists = Math.sqrt(dxs * dxs + dys * dys);
+                if (dists < fontSize * 0.7) {
                     spawnExplosion(x, y, getGreenShade());
                     drops[i][j] = -1000;
                     dropChars[i][j] = '';
-                    hit = true;
                     break;
                 }
             }
@@ -388,26 +402,17 @@ function draw() {
                 continue;
             }
 
-            let dx = x - mouse.x;
-            let dy = y - mouse.y;
-            let dist = Math.sqrt(dx * dx + dy * dy);
+            const dx = x - mouse.x;
+            const dy = y - mouse.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
 
             const dxReset = x - resetButtonCircle.x;
             const dyReset = y - resetButtonCircle.y;
             const distReset = Math.sqrt(dxReset * dxReset + dyReset * dyReset);
 
-            let shade = getGreenShade();
+            const shade = getGreenShade();
 
-            if (
-                (x >= frameX && x <= frameX + boxWidth &&
-                    y >= frameY && y <= frameY + boxHeight) ||
-                distReset < resetButtonCircle.radius
-            ) {
-            } else if (dist < bubbleRadius) {
-                let angle = Math.atan2(dy, dx);
-                let curveStrength = 1.2;
-                let warpedX = mouse.x + Math.cos(angle) * bubbleRadius * curveStrength;
-                let warpedY = mouse.y + Math.sin(angle) * bubbleRadius * curveStrength;
+            function drawDrops(shade, warpedX, warpedY, angle) {
                 ctx.fillStyle = shade;
                 ctx.save();
                 ctx.font = fontSize + "px monospace";
@@ -415,6 +420,151 @@ function draw() {
                 ctx.rotate(angle + Math.PI / 2);
                 ctx.fillText(dropChars[i][j], 0, 0);
                 ctx.restore();
+            }
+
+            const detour = dropDetours[i][j];
+
+            if (
+                !detour.active &&
+                y >= frameY - fontSize &&
+                y <= frameY + fontSize &&
+                x >= frameX &&
+                x <= frameX + boxWidth
+            ) {
+                const distLeft = x - frameX;
+                const distRight = frameX + boxWidth - x;
+
+                detour.active = true;
+                detour.progress = 0;
+                detour.side = (distRight <= distLeft) ? 'right' : 'left';
+                detour.entryX = x;
+                detour.entryY = y;
+
+                const horiz = detour.side === 'right' ? distRight : distLeft;
+                const topAcross = Math.max(0, horiz - cornerRadius);
+                const arcLen = cornerRadius * Math.PI / 2;
+                const sideDown = Math.max(0, boxHeight - 2 * cornerRadius);
+                const bottomAcrossBack = Math.max(0, horiz - cornerRadius);
+
+                detour.seg1 = topAcross;
+                detour.seg2 = arcLen;
+                detour.seg3 = sideDown;
+                detour.seg4 = arcLen;
+                detour.seg5 = bottomAcrossBack;
+
+                detour.total = detour.seg1 + detour.seg2 + detour.seg3 + detour.seg4 + detour.seg5;
+            }
+
+            if (detour.active) {
+                const vy = speed * fontSize;
+                const framesNeeded = boxHeight / vy;
+                const pathSpeed = detour.total / framesNeeded;
+
+                detour.progress += pathSpeed;
+
+                let warpedX, warpedY, angle;
+                const p = detour.progress;
+
+                const s1 = detour.seg1;
+                const s2 = s1 + detour.seg2;
+                const s3 = s2 + detour.seg3;
+                const s4 = s3 + detour.seg4;
+
+                if (p <= s1) {
+                    if (detour.side === 'right') {
+                        const start = detour.entryX;
+                        warpedX = start + p;
+                        warpedY = frameY;
+                        angle = 0;
+                    } else {
+                        const start = detour.entryX;
+                        warpedX = start - p;
+                        warpedY = frameY;
+                        angle = Math.PI;
+                    }
+                } else if (p <= s2) {
+                    const arcP = p - s1;
+                    const theta = arcP / cornerRadius;
+
+                    if (detour.side === 'right') {
+                        const cx = frameX + boxWidth - cornerRadius;
+                        const cy = frameY + cornerRadius;
+                        const t = -Math.PI / 2 + theta;
+                        warpedX = cx + Math.cos(t) * cornerRadius;
+                        warpedY = cy + Math.sin(t) * cornerRadius;
+                        angle = t;
+                    } else {
+                        const cx = frameX + cornerRadius;
+                        const cy = frameY + cornerRadius;
+                        const t = -Math.PI / 2 - theta;
+                        warpedX = cx + Math.cos(t) * cornerRadius;
+                        warpedY = cy + Math.sin(t) * cornerRadius;
+                        angle = t;
+                    }
+                } else if (p <= s3) {
+                    const downP = p - s2;
+                    if (detour.side === 'right') {
+                        warpedX = frameX + boxWidth;
+                        warpedY = frameY + cornerRadius + downP;
+                    } else {
+                        warpedX = frameX;
+                        warpedY = frameY + cornerRadius + downP;
+                    }
+                    angle = Math.PI / 2;
+                } else if (p <= s4) {
+                    const arcP = p - s3;
+                    const theta = arcP / cornerRadius;
+
+                    if (detour.side === 'right') {
+                        const cx = frameX + boxWidth - cornerRadius;
+                        const cy = frameY + boxHeight - cornerRadius;
+                        const t = theta;
+                        warpedX = cx + Math.cos(t) * cornerRadius;
+                        warpedY = cy + Math.sin(t) * cornerRadius;
+                        angle = t;
+                    } else {
+                        const cx = frameX + cornerRadius;
+                        const cy = frameY + boxHeight - cornerRadius;
+                        const t = Math.PI - theta;
+                        warpedX = cx + Math.cos(t) * cornerRadius;
+                        warpedY = cy + Math.sin(t) * cornerRadius;
+                        angle = t;
+                    }
+                } else {
+                    const bottomP = p - s4;
+                    if (detour.side === 'right') {
+                        const start = frameX + boxWidth - cornerRadius;
+                        warpedX = start - bottomP;
+                        warpedY = frameY + boxHeight;
+                        angle = Math.PI;
+                    } else {
+                        const start = frameX + cornerRadius;
+                        warpedX = start + bottomP;
+                        warpedY = frameY + boxHeight;
+                        angle = 0;
+                    }
+                }
+
+                drawDrops(shade, warpedX, warpedY, angle);
+
+                if (detour.progress >= detour.total) {
+                    detour.active = false;
+                    const resumeY = detour.entryY + boxHeight;
+                    drops[i][j] = (resumeY - j * (fontSize * 2)) / fontSize;
+                }
+            } else if (dist < bubbleRadius) {
+                const angle = Math.atan2(dy, dx);
+                const curveStrength = 1.2;
+                const warpedX = mouse.x + Math.cos(angle) * bubbleRadius * curveStrength;
+                const warpedY = mouse.y + Math.sin(angle) * bubbleRadius * curveStrength;
+
+                drawDrops(shade, warpedX, warpedY, angle);
+            } else if (distReset < resetButtonCircle.radius) {
+                const angle = Math.atan2(dyReset, dxReset);
+                const warpedX = resetButtonCircle.x + Math.cos(angle) * (resetButtonCircle.radius * 1.5);
+                const warpedY = resetButtonCircle.y + Math.sin(angle) * (resetButtonCircle.radius * 1.5);
+
+                drawDrops(shade, warpedX, warpedY, angle);
             } else {
                 ctx.fillStyle = shade;
                 ctx.font = fontSize + "px monospace";
@@ -436,7 +586,10 @@ function draw() {
                 drops[i][j] = -1000;
                 dropChars[i][j] = '';
             }
-            drops[i][j] += speed;
+
+            if (!detour.active) {
+                drops[i][j] += speed;
+            }
         }
     }
 
