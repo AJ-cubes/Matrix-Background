@@ -8,6 +8,12 @@ let dropsPerColumn, columns, drops, dropChars, dropDetours, resetGrow, growingIn
 const sprouts = [];
 const explosions = [];
 
+window.addEventListener('storage', (e) => {
+    if (e.key === 'explosionCount') {
+        explosionCount = e.newValue;
+    }
+})
+
 function getExplosionCounterBox() {
     const text = `Explosion Count: ${explosionCount}`;
     ctx.font = "22px 'Pixelify Sans', monospace";
